@@ -260,9 +260,9 @@ func (e *Call) Type() ValueType         { return e.Func.ReturnType }
 func (*MatrixSelector) Type() ValueType { return ValueTypeMatrix }
 func (*SubqueryExpr) Type() ValueType   { return ValueTypeMatrix }
 func (*NumberLiteral) Type() ValueType  { return ValueTypeScalar }
-func (e *ParenExpr) Type() ValueType    { return e.Expr.Type() }
+func (e *ParenExpr) Type() ValueType    { return typeOperand(e).Type() }
 func (*StringLiteral) Type() ValueType  { return ValueTypeString }
-func (e *UnaryExpr) Type() ValueType    { return e.Expr.Type() }
+func (e *UnaryExpr) Type() ValueType    { return typeOperand(e).Type() }
 func (*VectorSelector) Type() ValueType { return ValueTypeVector }
 func (e *BinaryExpr) Type() ValueType {
 	if e.LHS.Type() == ValueTypeScalar && e.RHS.Type() == ValueTypeScalar {
@@ -270,8 +270,29 @@ func (e *BinaryExpr) Type() ValueType {
 	}
 	return ValueTypeVector
 }
-func (e *StepInvariantExpr) Type() ValueType { return e.Expr.Type() }
+func (e *StepInvariantExpr) Type() ValueType { return typeOperand(e).Type() }
 func (*DurationExpr) Type() ValueType        { return ValueTypeScalar }
+
+// typeOperand returns the first expression under e that is not a ParenExpr,
+// UnaryExpr or StepInvariantExpr. Each of the three takes the type of the
+// expression it wraps, so a chain of them has its operand's type. Walking the
+// chain in a loop rather than through one Type call per wrapper keeps Type
+// constant in stack and linear in the chain's length, however deeply the
+// wrappers nest.
+func typeOperand(e Expr) Expr {
+	for {
+		switch n := e.(type) {
+		case *ParenExpr:
+			e = n.Expr
+		case *UnaryExpr:
+			e = n.Expr
+		case *StepInvariantExpr:
+			e = n.Expr
+		default:
+			return e
+		}
+	}
+}
 
 func (*AggregateExpr) PromQLExpr()     {}
 func (*BinaryExpr) PromQLExpr()        {}
@@ -561,9 +582,19 @@ func (e *StringLiteral) PositionRange() posrange.PositionRange {
 }
 
 func (e *UnaryExpr) PositionRange() posrange.PositionRange {
+	// A UnaryExpr ends where its operand ends; walking a chain of them in a
+	// loop keeps this constant in stack however deeply they nest.
+	operand := e.Expr
+	for {
+		u, ok := operand.(*UnaryExpr)
+		if !ok {
+			break
+		}
+		operand = u.Expr
+	}
 	return posrange.PositionRange{
 		Start: e.StartPos,
-		End:   e.Expr.PositionRange().End,
+		End:   operand.PositionRange().End,
 	}
 }
 

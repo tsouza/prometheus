@@ -894,16 +894,8 @@ func (p *parser) checkAST(node Node) (typ ValueType) {
 			}
 		}
 
-	case *ParenExpr:
-		p.checkAST(n.Expr)
-
-	case *UnaryExpr:
-		if n.Op != ADD && n.Op != SUB {
-			p.addParseErrf(n.PositionRange(), "only + and - operators allowed for unary expressions")
-		}
-		if t := p.checkAST(n.Expr); t != ValueTypeScalar && t != ValueTypeVector {
-			p.addParseErrf(n.PositionRange(), "unary expression only allowed on expressions of type scalar or instant vector, got %q", DocumentedType(t))
-		}
+	case *ParenExpr, *UnaryExpr:
+		p.checkParenUnaryChain(n.(Expr))
 
 	case *SubqueryExpr:
 		ty := p.checkAST(n.Expr)
@@ -950,6 +942,47 @@ func (p *parser) checkAST(node Node) (typ ValueType) {
 		p.addParseErrf(n.PositionRange(), "unknown node type: %T", node)
 	}
 	return typ
+}
+
+// checkParenUnaryChain checks the chain of ParenExpr and UnaryExpr nodes that
+// starts at e, and the operand under it, in a loop rather than through one
+// checkAST call per node, so a chain nested however deeply is checked in
+// constant stack and linear time. It raises the errors the per-node recursion
+// raises, in the same order: each UnaryExpr's operator error from the outermost
+// inwards, then the operand's own errors, then each UnaryExpr's type error from
+// the innermost outwards. Every node of the chain has its operand's type.
+func (p *parser) checkParenUnaryChain(e Expr) {
+	var unaries []*UnaryExpr
+	for {
+		if n, ok := e.(*ParenExpr); ok {
+			e = n.Expr
+			continue
+		}
+		n, ok := e.(*UnaryExpr)
+		if !ok {
+			break
+		}
+		if n.Op != ADD && n.Op != SUB {
+			p.addParseErrf(n.PositionRange(), "only + and - operators allowed for unary expressions")
+		}
+		unaries = append(unaries, n)
+		e = n.Expr
+	}
+	t := p.checkAST(e)
+	if t == ValueTypeScalar || t == ValueTypeVector {
+		return
+	}
+	// A UnaryExpr ends where its operand ends, so every UnaryExpr directly
+	// wrapping another shares the inner one's end: carrying it outwards
+	// keeps each range constant-time instead of a walk down the chain.
+	var end posrange.Pos
+	for i := len(unaries) - 1; i >= 0; i-- {
+		n := unaries[i]
+		if _, ok := n.Expr.(*UnaryExpr); !ok {
+			end = n.Expr.PositionRange().End
+		}
+		p.addParseErrf(posrange.PositionRange{Start: n.StartPos, End: end}, "unary expression only allowed on expressions of type scalar or instant vector, got %q", DocumentedType(t))
+	}
 }
 
 func (p *parser) unquoteString(s string) string {
