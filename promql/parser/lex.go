@@ -307,6 +307,7 @@ type Lexer struct {
 	scannedItem bool         // Set to true every time an item is scanned.
 
 	unquotedUTF8Names bool // Whether Unicode letters and non-leading dots are allowed in names.
+	keywordThenNumber bool // Whether a keyword followed by a dot and a digit lexes as the keyword and a number.
 
 	parenDepth  int  // Nesting depth of ( ) exprs.
 	braceOpen   bool // Whether a { is opened.
@@ -1127,7 +1128,7 @@ func lexKeywordOrIdentifier(l *Lexer) stateFn {
 Loop:
 	for {
 		switch r := l.next(); {
-		case l.isNameContinue(r) || r == ':':
+		case (l.isNameContinue(r) || r == ':') && !(l.keywordThenNumber && r == '.' && keywordBeforeNumber(l.input[l.start:l.pos-1], l.peek())):
 			// absorb.
 		default:
 			l.backup()
@@ -1211,6 +1212,34 @@ func isDigit(r rune) bool {
 // isAlpha reports whether r is an alphabetic or underscore.
 func isAlpha(r rune) bool {
 	return r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
+}
+
+// keywordBeforeNumber reports whether word, followed by a dot and then next,
+// is a keyword followed by a number: the reading of that text without
+// unquoted UTF-8 names, where a dot never continues a name.
+func keywordBeforeNumber(word string, next rune) bool {
+	if !isDigit(next) {
+		return false
+	}
+	for _, r := range word {
+		if r >= utf8.RuneSelf {
+			return false
+		}
+	}
+	_, ok := key[strings.ToLower(word)]
+	return ok
+}
+
+// requiresQuotingForKeywordThenNumber reports whether the name s, printed
+// unquoted, would lex as a keyword followed by a number under
+// UnquotedUTF8NamesKeywordThenNumber.
+func requiresQuotingForKeywordThenNumber(s string) bool {
+	word, rest, ok := strings.Cut(s, ".")
+	if !ok || rest == "" {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return keywordBeforeNumber(word, r)
 }
 
 func (l *Lexer) isNameStart(r rune) bool {

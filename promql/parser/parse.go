@@ -47,12 +47,26 @@ type Options struct {
 	EnableBinopFillModifiers    bool
 	// EnableUnquotedUTF8Names allows Unicode letters and non-leading dots in unquoted names.
 	EnableUnquotedUTF8Names bool
+	// UnquotedUTF8NamesKeywordThenNumber makes EnableUnquotedUTF8Names read a
+	// keyword followed directly by a dot and a digit as the keyword and then
+	// a number, as the parser reads it without EnableUnquotedUTF8Names:
+	// `1 > bool.5` compares with 0.5 and `foo offset.5` offsets by 500ms,
+	// rather than naming the metrics `bool.5` and `offset.5`. Grouping and
+	// matching labels of that shape print quoted. It has no effect without
+	// EnableUnquotedUTF8Names.
+	UnquotedUTF8NamesKeywordThenNumber bool
 	// Functions is the set of functions the parser accepts, keyed by name.
 	// If nil, the default set in the package-level Functions variable is
 	// used. Otherwise it replaces the default set: to extend the default set,
 	// start from a clone of Functions. An empty map accepts no functions.
 	// NewParser copies the map, so later changes to it do not affect the parser.
 	Functions map[string]*Function
+}
+
+// keywordThenNumber reports whether a keyword followed by a dot and a digit
+// reads as the keyword and a number although names may contain dots.
+func (o Options) keywordThenNumber() bool {
+	return o.EnableUnquotedUTF8Names && o.UnquotedUTF8NamesKeywordThenNumber
 }
 
 // functions returns the set of functions the parser accepts.
@@ -208,6 +222,7 @@ func newParser(input string, opts Options) *parser {
 		input:             input,
 		state:             lexStatements,
 		unquotedUTF8Names: opts.EnableUnquotedUTF8Names,
+		keywordThenNumber: opts.keywordThenNumber(),
 	}
 
 	return p
@@ -450,6 +465,7 @@ func (p *parser) InjectItem(typ ItemType) {
 func (p *parser) newBinaryExpression(lhs Node, op Item, modifiers, rhs Node) *BinaryExpr {
 	ret := modifiers.(*BinaryExpr)
 	ret.unquotedUTF8Names = p.options.EnableUnquotedUTF8Names
+	ret.keywordThenNumber = p.options.keywordThenNumber()
 
 	ret.LHS = lhs.(Expr)
 	ret.RHS = rhs.(Expr)
@@ -479,6 +495,7 @@ func (p *parser) assembleVectorSelector(vs *VectorSelector) {
 func (p *parser) newAggregateExpr(op Item, modifier, args Node, overread bool) (ret *AggregateExpr) {
 	ret = modifier.(*AggregateExpr)
 	ret.unquotedUTF8Names = p.options.EnableUnquotedUTF8Names
+	ret.keywordThenNumber = p.options.keywordThenNumber()
 	arguments := args.(Expressions)
 
 	ret.PosRange = posrange.PositionRange{

@@ -101,21 +101,21 @@ func (node *AggregateExpr) writeAggOpStr(b *bytes.Buffer) {
 	switch {
 	case node.Without:
 		b.WriteString(" without (")
-		writeLabels(b, node.Grouping, node.unquotedUTF8Names)
+		writeLabels(b, node.Grouping, node.unquotedUTF8Names, node.keywordThenNumber)
 		b.WriteString(") ")
 	case len(node.Grouping) > 0:
 		b.WriteString(" by (")
-		writeLabels(b, node.Grouping, node.unquotedUTF8Names)
+		writeLabels(b, node.Grouping, node.unquotedUTF8Names, node.keywordThenNumber)
 		b.WriteString(") ")
 	}
 }
 
-func writeLabels(b *bytes.Buffer, ss []string, unquotedUTF8Names bool) {
+func writeLabels(b *bytes.Buffer, ss []string, unquotedUTF8Names, keywordThenNumber bool) {
 	for i, s := range ss {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		if labelNameRequiresQuoting(s, unquotedUTF8Names) {
+		if labelNameRequiresQuoting(s, unquotedUTF8Names) || (keywordThenNumber && requiresQuotingForKeywordThenNumber(s)) {
 			b.Write(strconv.AppendQuote(b.AvailableBuffer(), s))
 		} else {
 			b.WriteString(s)
@@ -178,7 +178,7 @@ func (node *BinaryExpr) getMatchingStr() string {
 				vmTag = "on"
 			}
 			b.WriteString(" " + vmTag + " (")
-			writeLabels(&b, vm.MatchingLabels, node.unquotedUTF8Names)
+			writeLabels(&b, vm.MatchingLabels, node.unquotedUTF8Names, node.keywordThenNumber)
 			b.WriteString(")")
 			matching = b.String()
 		}
@@ -190,7 +190,7 @@ func (node *BinaryExpr) getMatchingStr() string {
 			}
 			b.Reset()
 			b.WriteString(" group_" + vmCard + " (")
-			writeLabels(&b, vm.Include, node.unquotedUTF8Names)
+			writeLabels(&b, vm.Include, node.unquotedUTF8Names, node.keywordThenNumber)
 			b.WriteString(")")
 			matching += b.String()
 		}

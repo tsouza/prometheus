@@ -96,6 +96,7 @@ type AggregateExpr struct {
 	Without  bool     // Whether to drop the given labels rather than keep them.
 
 	unquotedUTF8Names bool // Whether the printer can emit unquoted Unicode letters and dots in names.
+	keywordThenNumber bool // Whether the printer quotes a label that would lex as a keyword and a number.
 
 	PosRange posrange.PositionRange
 }
@@ -113,6 +114,7 @@ type BinaryExpr struct {
 	ReturnBool bool
 
 	unquotedUTF8Names bool // Whether the printer can emit unquoted Unicode letters and dots in names.
+	keywordThenNumber bool // Whether the printer quotes a label that would lex as a keyword and a number.
 }
 
 // DurationExpr represents a binary expression between two duration expressions.
